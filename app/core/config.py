@@ -25,6 +25,8 @@ class Settings(BaseSettings):
 
     WB_COMMON_API: str = "https://common-api.essentq.ru"
 
+    FRONTEND_URL: str = "http://localhost:3000"
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
