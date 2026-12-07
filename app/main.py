@@ -12,6 +12,7 @@ from app.core.config import settings
 from app.api.v1.auth import router as auth_router
 from app.db.session import SessionLocal
 from app.models.stock_sync_item import StockSyncItem
+from app.models.stock_sync_run import StockSyncRun
 from app.services.stock_queue_service import StockQueueService
 from app.services.stock_sync_orchestrator import StockSyncOrchestrator
 from app.services.stock_sync_worker import StockSyncWorker
@@ -47,7 +48,6 @@ stock_monitor_state = {
     "requests_sent": 0,
     "errors": [],
 }
-
 
 def utc_timestamp():
     return datetime.now(timezone.utc).isoformat()
@@ -96,6 +96,42 @@ def refresh_queue_monitoring():
 
     return counts
 
+def get_latest_sync_run():
+    """Return monitoring information for the most recent synchronization run."""
+    db = SessionLocal()
+
+    try:
+        run = db.execute(
+            select(StockSyncRun)
+            .order_by(
+                StockSyncRun.started_at.desc(),
+                StockSyncRun.id.desc(),
+            )
+            .limit(1)
+        ).scalar_one_or_none()
+
+        if run is None:
+            return None
+
+        return {
+            "id": run.id,
+            "warehouse_id": run.warehouse_id,
+            "status": run.status,
+            "total_products": run.total_products,
+            "successful_products": run.successful_products,
+            "failed_products": run.failed_products,
+            "started_at": (
+                run.started_at.isoformat()
+                if run.started_at else None
+            ),
+            "completed_at": (
+                run.completed_at.isoformat()
+                if run.completed_at else None
+            ),
+        }
+
+    finally:
+        db.close()
 
 def enqueue_stock_updates(warehouse_id, products):
     """Add the prepared stock plan to the persistent queue."""
@@ -384,7 +420,42 @@ def get_stock_status():
                 "Could not refresh stock queue monitoring counts"
             )
 
+    try:
+        latest_run = get_latest_sync_run()
+    except Exception:
+        logger.exception(
+            "Could not retrieve the latest synchronization run"
+        )
+        latest_run = None
+
+    last_sync_completed_at = (
+        latest_run["completed_at"]
+        if latest_run else None
+    )
+
     return {
         **stock_monitor_state,
+        "live_synchronization_enabled": settings.WB_STOCK_SYNC_ENABLED,
+        "zero_stock_protection_enabled": settings.WB_ALLOW_ZERO_STOCK_ON_EMPTY_FILE,
+        "stocks_poll_interval_seconds": settings.STOCKS_POLL_INTERVAL_SECONDS,
+        "last_sync_completed_at": last_sync_completed_at,
+        "latest_sync_run": latest_run,
+        "sync_run_id": latest_run["id"] if latest_run else None,
+        "sync_run_status": latest_run["status"] if latest_run else None,
+        "sync_run_started_at": (
+            latest_run["started_at"] if latest_run else None
+        ),
+        "sync_run_completed_at": (
+            latest_run["completed_at"] if latest_run else None
+        ),
+        "sync_run_total_products": (
+            latest_run["total_products"] if latest_run else 0
+        ),
+        "sync_run_successful_products": (
+            latest_run["successful_products"] if latest_run else 0
+        ),
+        "sync_run_failed_products": (
+            latest_run["failed_products"] if latest_run else 0
+        ),
         "errors": list(stock_monitor_state["errors"]),
     }

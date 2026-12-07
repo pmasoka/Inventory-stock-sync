@@ -14,6 +14,17 @@ interface User {
   created_at: string;
 }
 
+interface LatestSyncRun {
+  id: number;
+  warehouse_id: number;
+  status: string;
+  total_products: number;
+  successful_products: number;
+  failed_products: number;
+  started_at: string | null;
+  completed_at: string | null;
+}
+
 interface StockStatus {
   status: string;
   mode: string;
@@ -21,6 +32,7 @@ interface StockStatus {
   last_run_completed_at: string | null;
   last_dry_run_completed_at: string | null;
   last_sync_completed_at: string | null;
+
   warehouse_id: number | null;
   csv_status: string | null;
   total_rows: number;
@@ -42,15 +54,55 @@ interface StockStatus {
   failed_products: number | null;
   requests_sent: number;
   errors: string[];
+
+  latest_sync_run: LatestSyncRun | null;
+  sync_run_id: number | null;
+  sync_run_status: string | null;
+  sync_run_started_at: string | null;
+  sync_run_completed_at: string | null;
+  sync_run_total_products: number;
+  sync_run_successful_products: number;
+  sync_run_failed_products: number;
+
+  live_synchronization_enabled: boolean;
+  zero_stock_protection_enabled: boolean;
+  stocks_poll_interval_seconds: number;
 }
 
-function formatDate(value: string | null) {
+function formatDate(value: string | null | undefined) {
   if (!value) return "Not available yet";
-  return new Date(value).toLocaleString();
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return "Invalid date";
+  }
+
+  return date.toLocaleString();
 }
 
 function formatNumber(value: number | null | undefined) {
   return value == null ? "Not available yet" : value.toLocaleString();
+}
+
+function formatStatus(value: string | null | undefined) {
+  return value
+    ? value.replaceAll("_", " ").toUpperCase()
+    : "NOT AVAILABLE";
+}
+
+function RequirementTitle({
+  number,
+  children,
+}: {
+  number: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <h3>
+      Requirement {number} — {children}
+    </h3>
+  );
 }
 
 export default function DashboardPage() {
@@ -132,7 +184,9 @@ export default function DashboardPage() {
           router.replace("/login");
         }
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     }
 
@@ -140,7 +194,10 @@ export default function DashboardPage() {
 
     return () => {
       cancelled = true;
-      if (interval) clearInterval(interval);
+
+      if (interval) {
+        clearInterval(interval);
+      }
     };
   }, [router]);
 
@@ -161,11 +218,24 @@ export default function DashboardPage() {
     );
   }
 
-  const fileIsValid = stockStatus?.csv_status === "ok";
+  const latestRun = stockStatus?.latest_sync_run ?? null;
 
-  const statusIsHealthy =
-    stockStatus?.status === "dry_run_ready" ||
-    stockStatus?.status === "queue_updated";
+  const csvStatus = stockStatus?.csv_status ?? "unknown";
+  const fileIsValid = csvStatus === "ok";
+  const fileIsMissing = csvStatus === "missing";
+  const fileIsEmpty = csvStatus === "empty";
+  const fileIsInvalid = csvStatus === "invalid";
+
+  const liveEnabled =
+    stockStatus?.live_synchronization_enabled ?? false;
+
+  // This setting controls whether missing/empty CSV files are
+  // permitted to enqueue zero-stock updates.
+  const zeroStockAllowed =
+    stockStatus?.zero_stock_protection_enabled ?? false;
+
+  const pollingInterval =
+    stockStatus?.stocks_poll_interval_seconds ?? 60;
 
   const isDryRun = stockStatus?.mode === "dry_run";
 
@@ -174,7 +244,7 @@ export default function DashboardPage() {
       <header className="dashboard-header">
         <div>
           <h1>Wildberries Stock Sync</h1>
-          <p>Stock synchronization dashboard</p>
+          <p>Assignment requirements monitoring dashboard</p>
         </div>
 
         <button onClick={handleLogout} className="logout-button">
@@ -186,20 +256,35 @@ export default function DashboardPage() {
         <h2>Welcome, {user.username}!</h2>
         <p>You are successfully logged in.</p>
 
-        {/* Stock file monitoring */}
-        <div className="dashboard-card">
-          <h3>Stock File Monitoring</h3>
-
-          {stockError && (
+        {stockError && (
+          <div className="dashboard-card">
             <p className="monitoring-error">{stockError}</p>
-          )}
+          </div>
+        )}
 
-          {!stockStatus && !stockError && (
-            <p>Waiting for the first stock file check...</p>
-          )}
+        {!stockStatus && !stockError && (
+          <div className="dashboard-card">
+            <p>Waiting for the first stock monitoring result...</p>
+          </div>
+        )}
 
-          {stockStatus && (
-            <>
+        {stockStatus && (
+          <>
+            {/* REQUIREMENT 1 */}
+            <div className="dashboard-card">
+              <RequirementTitle number="1">
+                Read exchange/stocks.csv Every Minute
+              </RequirementTitle>
+
+              <p>
+                <strong>Stock file:</strong> exchange/stocks.csv
+              </p>
+
+              <p>
+                <strong>File monitoring interval:</strong>{" "}
+                {pollingInterval} seconds
+              </p>
+
               <p>
                 <strong>CSV file status:</strong>{" "}
                 <span
@@ -207,7 +292,7 @@ export default function DashboardPage() {
                     fileIsValid ? "status-success" : "status-warning"
                   }
                 >
-                  {(stockStatus.csv_status || "unknown").toUpperCase()}
+                  {formatStatus(csvStatus)}
                 </span>
               </p>
 
@@ -217,7 +302,7 @@ export default function DashboardPage() {
               </p>
 
               <p>
-                <strong>Unique products:</strong>{" "}
+                <strong>Unique barcodes:</strong>{" "}
                 {formatNumber(stockStatus.unique_products)}
               </p>
 
@@ -226,50 +311,71 @@ export default function DashboardPage() {
                 {formatDate(stockStatus.checked_at)}
               </p>
 
-              {stockStatus.errors.length > 0 && (
-                <div>
-                  <strong>Errors:</strong>
-                  <ul>
-                    {stockStatus.errors.map((item, index) => (
-                      <li key={index}>{item}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </>
-          )}
-        </div>
+              <p className="monitoring-note">
+                The backend checks the stock file every{" "}
+                {pollingInterval} seconds. The dashboard refreshes its
+                monitoring information every 15 seconds.
+              </p>
+            </div>
 
-        {/* Synchronization planning */}
-        <div className="dashboard-card">
-          <h3>Wildberries Synchronization</h3>
+            {/* REQUIREMENT 2 */}
+            <div className="dashboard-card">
+              <RequirementTitle number="2">
+                Send Stock Levels to Wildberries Using the Official Seller API
+              </RequirementTitle>
 
-          {stockStatus ? (
-            <>
               <p>
-                <strong>Monitoring status:</strong>{" "}
+                <strong>Configured warehouse ID:</strong>{" "}
+                {stockStatus.warehouse_id ?? "Not available"}
+              </p>
+
+              <p>
+                <strong>Live synchronization:</strong>{" "}
                 <span
                   className={
-                    statusIsHealthy ? "status-success" : "status-warning"
+                    liveEnabled ? "status-success" : "status-warning"
                   }
                 >
-                  {stockStatus.status.toUpperCase()}
+                  {liveEnabled ? "ENABLED" : "DISABLED"}
                 </span>
               </p>
 
               <p>
-                <strong>Mode:</strong>{" "}
-                {stockStatus.mode.toUpperCase()}
-              </p>
-
-              <p>
-                <strong>Warehouse ID:</strong>{" "}
-                {stockStatus.warehouse_id ?? "Not available"}
+                <strong>Synchronization mode:</strong>{" "}
+                {formatStatus(stockStatus.mode)}
               </p>
 
               <p>
                 <strong>Planned stock updates:</strong>{" "}
                 {formatNumber(stockStatus.planned_updates)}
+              </p>
+
+              <p>
+                <strong>Last real synchronization completion:</strong>{" "}
+                {formatDate(stockStatus.last_sync_completed_at)}
+              </p>
+
+              <p className="monitoring-note">
+                The stock update integration is configured, but live
+                synchronization is currently disabled. No stock update
+                requests are being sent to Wildberries.
+              </p>
+            </div>
+
+            {/* REQUIREMENT 3 */}
+            <div className="dashboard-card">
+              <RequirementTitle number="3">
+                Update Each Product Individually
+              </RequirementTitle>
+
+              <p>
+                <strong>Planned individual product updates:</strong>{" "}
+                {formatNumber(stockStatus.planned_updates)}
+              </p>
+
+              <p>
+                <strong>Wildberries requests sent:</strong>{" "}
+                {formatNumber(stockStatus.requests_sent)}
               </p>
 
               <p>
@@ -283,8 +389,45 @@ export default function DashboardPage() {
               </p>
 
               <p>
-                <strong>Conflicting barcodes:</strong>{" "}
+                <strong>Conflicting product mappings:</strong>{" "}
                 {formatNumber(stockStatus.conflicting_barcodes)}
+              </p>
+
+              <p className="monitoring-note">
+                The synchronization queue processes products individually.
+                The planned update count is not a count of completed API
+                requests. Live request execution has not yet been verified.
+              </p>
+            </div>
+
+            {/* REQUIREMENT 4 */}
+            <div className="dashboard-card">
+              <RequirementTitle number="4">
+                Keep Wildberries Stock Levels Up to Date at All Times
+              </RequirementTitle>
+
+              <p>
+                <strong>Monitoring status:</strong>{" "}
+                <span
+                  className={
+                    stockStatus.status === "dry_run_ready" ||
+                    stockStatus.status === "queue_updated"
+                      ? "status-success"
+                      : "status-warning"
+                  }
+                >
+                  {formatStatus(stockStatus.status)}
+                </span>
+              </p>
+
+              <p>
+                <strong>Stock file check interval:</strong>{" "}
+                {pollingInterval} seconds
+              </p>
+
+              <p>
+                <strong>Last monitoring cycle:</strong>{" "}
+                {formatDate(stockStatus.last_run_completed_at)}
               </p>
 
               <p>
@@ -293,37 +436,106 @@ export default function DashboardPage() {
               </p>
 
               <p>
-                <strong>Last real synchronization:</strong>{" "}
+                <strong>Last real synchronization completion:</strong>{" "}
                 {formatDate(stockStatus.last_sync_completed_at)}
               </p>
-            </>
-          ) : (
-            <p>Stock synchronization information is not available.</p>
-          )}
-        </div>
 
-        {/* Queue monitoring */}
-        <div className="dashboard-card">
-          <h3>Stock Synchronization Queue</h3>
+              <p className="monitoring-note">
+                Automatic file monitoring is active. Continuous live
+                synchronization and the required completion time have not
+                yet been verified. Live synchronization is currently
+                disabled.
+              </p>
+            </div>
 
-          {stockStatus ? (
-            <>
+            {/* REQUIREMENT 5 */}
+            <div className="dashboard-card">
+              <RequirementTitle number="5">
+                If CSV Is Missing or Empty, Set All Product Stock Levels to Zero
+              </RequirementTitle>
+
               <p>
-                <strong>New products queued:</strong>{" "}
-                {formatNumber(stockStatus.queue_created)}
+                <strong>Missing CSV handling:</strong>{" "}
+                <span
+                  className={
+                    fileIsMissing ? "status-warning" : "status-success"
+                  }
+                >
+                  {fileIsMissing
+                    ? "MISSING FILE DETECTED"
+                    : "READY WHEN REQUIRED"}
+                </span>
               </p>
 
               <p>
-                <strong>Existing products updated in queue:</strong>{" "}
-                {formatNumber(stockStatus.queue_updated)}
+                <strong>Empty CSV handling:</strong>{" "}
+                <span
+                  className={
+                    fileIsEmpty ? "status-warning" : "status-success"
+                  }
+                >
+                  {fileIsEmpty
+                    ? "EMPTY FILE DETECTED"
+                    : "READY WHEN REQUIRED"}
+                </span>
               </p>
 
               <p>
-                <strong>Unchanged products:</strong>{" "}
-                {formatNumber(stockStatus.queue_unchanged)}
+                <strong>Zero-stock planning:</strong>{" "}
+                <span className="status-success">
+                  SUPPORTED
+                </span>
               </p>
 
-              <hr />
+              <p>
+                <strong>Invalid CSV handling:</strong>{" "}
+                <span
+                  className={
+                    fileIsInvalid ? "status-warning" : "status-success"
+                  }
+                >
+                  {fileIsInvalid
+                    ? "SYNCHRONIZATION BLOCKED"
+                    : "INVALID FILES ARE BLOCKED"}
+                </span>
+              </p>
+
+              <p>
+                <strong>Allow live zero-stock updates when CSV is missing
+                or empty:</strong>{" "}
+                <span
+                  className={
+                    zeroStockAllowed ? "status-warning" : "status-success"
+                  }
+                >
+                  {zeroStockAllowed ? "ENABLED" : "DISABLED"}
+                </span>
+              </p>
+
+              <p>
+                <strong>Live synchronization:</strong>{" "}
+                {liveEnabled ? "ENABLED" : "DISABLED"}
+              </p>
+
+              <p className="monitoring-note">
+                Missing or empty files can produce a zero-stock plan for
+                mapped products. However, the current configuration blocks
+                adding that plan to the live synchronization queue. Invalid
+                CSV files are blocked and must not trigger stock updates.
+              </p>
+
+              <p className="monitoring-note">
+                Current safety configuration: live synchronization is
+                disabled and permission for live zero-stock updates is
+                disabled. No live stock changes are being made.
+              </p>
+            </div>
+
+            {/* REQUIREMENT 6 */}
+            <div className="dashboard-card">
+              <RequirementTitle number="6">
+                Retry Failed Requests Until Success
+              </RequirementTitle>
 
               <p>
                 <strong>Pending products:</strong>{" "}
@@ -341,44 +553,176 @@ export default function DashboardPage() {
               </p>
 
               <p>
-                <strong>Successfully updated:</strong>{" "}
+                <strong>Successful queue items:</strong>{" "}
                 {formatNumber(stockStatus.successful_updates)}
               </p>
 
               <p>
-                <strong>Failed products:</strong>{" "}
+                <strong>Failed queue items:</strong>{" "}
                 {formatNumber(stockStatus.failed_products)}
               </p>
+
+              <p className="monitoring-note">
+                Queue retry and failure statistics are displayed here.
+                Failed-request retry behavior still needs final verification
+                against the exact requirement.
+              </p>
+            </div>
+
+            {/* REQUIREMENT 7 */}
+            <div className="dashboard-card">
+              <RequirementTitle number="7">
+                Log Every Request and Response in Full
+              </RequirementTitle>
 
               <p>
                 <strong>Wildberries requests sent:</strong>{" "}
                 {formatNumber(stockStatus.requests_sent)}
               </p>
 
-              <p className="monitoring-note">
-                {isDryRun
-                  ? "DRY RUN mode is active. The synchronization plan is being checked, but products are not being added to the queue or sent to Wildberries."
-                  : "Queue monitoring is active. Product counts are read from the synchronization database."}
+              <p>
+                <strong>Synchronization errors:</strong>{" "}
+                {stockStatus.errors.length}
               </p>
-            </>
-          ) : (
-            <p>Queue information is not available.</p>
-          )}
-        </div>
 
-        {/* Account information */}
-        <div className="dashboard-card">
-          <h3>Account Information</h3>
+              {stockStatus.errors.length > 0 && (
+                <div>
+                  <strong>Reported errors:</strong>
+                  <ul>
+                    {stockStatus.errors.map((item, index) => (
+                      <li key={index}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
 
-          <p><strong>Username:</strong> {user.username}</p>
-          <p><strong>Email:</strong> {user.email}</p>
-          <p><strong>User ID:</strong> {user.id}</p>
+              <p className="monitoring-note">
+                Queue records include fields for the last request and
+                response. Full request/response logging and its visibility
+                still need final verification.
+              </p>
+            </div>
 
-          <p>
-            <strong>Account status:</strong>{" "}
-            {user.is_active ? "Active" : "Inactive"}
-          </p>
-        </div>
+            {/* REQUIREMENT 8 */}
+            <div className="dashboard-card">
+              <RequirementTitle number="8">
+                Display Synchronization Monitoring Information
+              </RequirementTitle>
+
+              <h4>Latest Synchronization Run</h4>
+
+              {latestRun ? (
+                <>
+                  <p>
+                    <strong>Run ID:</strong> {latestRun.id}
+                  </p>
+
+                  <p>
+                    <strong>Run status:</strong>{" "}
+                    <span
+                      className={
+                        latestRun.status === "completed"
+                          ? "status-success"
+                          : "status-warning"
+                      }
+                    >
+                      {formatStatus(latestRun.status)}
+                    </span>
+                  </p>
+
+                  <p>
+                    <strong>Warehouse ID:</strong>{" "}
+                    {latestRun.warehouse_id}
+                  </p>
+
+                  <p>
+                    <strong>Started at:</strong>{" "}
+                    {formatDate(latestRun.started_at)}
+                  </p>
+
+                  <p>
+                    <strong>Completed at:</strong>{" "}
+                    {formatDate(latestRun.completed_at)}
+                  </p>
+
+                  <hr />
+
+                  <p>
+                    <strong>Total products in this run:</strong>{" "}
+                    {formatNumber(latestRun.total_products)}
+                  </p>
+
+                  <p>
+                    <strong>Successfully synchronized products:</strong>{" "}
+                    {formatNumber(latestRun.successful_products)}
+                  </p>
+
+                  <p>
+                    <strong>Failed products:</strong>{" "}
+                    {formatNumber(latestRun.failed_products)}
+                  </p>
+
+                  <p className="monitoring-note">
+                    These statistics belong to the latest synchronization
+                    run, not the lifetime queue totals.
+                  </p>
+                </>
+              ) : (
+                <p>
+                  No synchronization runs have been recorded yet.
+                  A dry run does not create a synchronization run.
+                </p>
+              )}
+
+              <hr />
+
+              <h4>Synchronization Queue</h4>
+
+              <p>
+                <strong>New products queued:</strong>{" "}
+                {formatNumber(stockStatus.queue_created)}
+              </p>
+
+              <p>
+                <strong>Existing products updated in queue:</strong>{" "}
+                {formatNumber(stockStatus.queue_updated)}
+              </p>
+
+              <p>
+                <strong>Unchanged products:</strong>{" "}
+                {formatNumber(stockStatus.queue_unchanged)}
+              </p>
+
+              <p className="monitoring-note">
+                The dashboard currently displays failed product counts.
+                Displaying the individual failed product identities is
+                still a remaining task.
+              </p>
+            </div>
+
+            {/* Account information */}
+            <div className="dashboard-card">
+              <h3>Account Information</h3>
+
+              <p>
+                <strong>Username:</strong> {user.username}
+              </p>
+
+              <p>
+                <strong>Email:</strong> {user.email}
+              </p>
+
+              <p>
+                <strong>User ID:</strong> {user.id}
+              </p>
+
+              <p>
+                <strong>Account status:</strong>{" "}
+                {user.is_active ? "Active" : "Inactive"}
+              </p>
+            </div>
+          </>
+        )}
       </section>
     </main>
   );

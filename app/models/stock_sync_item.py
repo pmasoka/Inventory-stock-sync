@@ -1,8 +1,10 @@
+
 from datetime import datetime, timezone
 
 from sqlalchemy import (
     BigInteger,
     DateTime,
+    ForeignKey,
     Integer,
     JSON,
     String,
@@ -38,6 +40,13 @@ class StockSyncItem(Base):
     warehouse_id: Mapped[int] = mapped_column(
         BigInteger,
         nullable=False,
+        index=True,
+    )
+
+    run_id: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey("stock_sync_runs.id", ondelete="SET NULL"),
+        nullable=True,
         index=True,
     )
 

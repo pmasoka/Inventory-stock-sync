@@ -10,7 +10,7 @@ from app.core.config import settings
 from app.db.base import Base
 
 # Import all models here so Alembic can detect them
-from app.models import User, StockSyncItem  # noqa: F401
+from app.models import User, StockSyncItem, StockSyncRun  # noqa: F401
 
 
 # Alembic Config object

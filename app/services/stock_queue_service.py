@@ -4,10 +4,11 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.stock_sync_item import StockSyncItem
+from app.models.stock_sync_run import StockSyncRun
 from app.services.product_mapping_service import StockUpdate
 
 logger = logging.getLogger(__name__)
@@ -34,9 +35,104 @@ class StockQueueService:
     """
     Persistent queue for individual Wildberries stock updates.
 
-    This service only manages database records.
+    This service manages database records and synchronization runs.
     It does not make Wildberries API requests.
     """
+
+    def _get_or_create_active_run(
+        self,
+        db: Session,
+        warehouse_id: int,
+    ) -> StockSyncRun:
+        run = db.execute(
+            select(StockSyncRun)
+            .where(
+                StockSyncRun.warehouse_id == warehouse_id,
+                StockSyncRun.status == "processing",
+            )
+            .order_by(StockSyncRun.started_at.desc())
+            .limit(1)
+            .with_for_update()
+        ).scalar_one_or_none()
+
+        if run is None:
+            run = StockSyncRun(
+                warehouse_id=warehouse_id,
+                status="processing",
+                total_products=0,
+                successful_products=0,
+                failed_products=0,
+                started_at=utc_now(),
+            )
+            db.add(run)
+            db.flush()
+
+            logger.info(
+                "Created stock synchronization run %s for warehouse %s",
+                run.id,
+                warehouse_id,
+            )
+
+        return run
+
+    def _refresh_run(
+        self,
+        db: Session,
+        run_id: int | None,
+    ) -> None:
+        if run_id is None:
+            return
+
+        run = db.get(StockSyncRun, run_id)
+
+        if run is None:
+            logger.warning(
+                "Cannot refresh missing stock synchronization run %s",
+                run_id,
+            )
+            return
+
+        counts = db.execute(
+            select(
+                StockSyncItem.status,
+                func.count(StockSyncItem.id),
+            )
+            .where(StockSyncItem.run_id == run_id)
+            .group_by(StockSyncItem.status)
+        ).all()
+
+        status_counts = {
+            status: count
+            for status, count in counts
+        }
+
+        total = sum(status_counts.values())
+        successful = status_counts.get("succeeded", 0)
+        failed = status_counts.get("failed", 0)
+
+        run.total_products = total
+        run.successful_products = successful
+        run.failed_products = failed
+
+        terminal_products = successful + failed
+
+        if total > 0 and terminal_products == total:
+            run.status = "completed"
+
+            if run.completed_at is None:
+                run.completed_at = utc_now()
+
+            logger.info(
+                "Stock synchronization run %s completed: "
+                "%s total, %s successful, %s failed",
+                run.id,
+                total,
+                successful,
+                failed,
+            )
+        else:
+            run.status = "processing"
+            run.completed_at = None
 
     def enqueue_updates(
         self,
@@ -47,6 +143,7 @@ class StockQueueService:
         created = 0
         updated = 0
         unchanged = 0
+        active_run = None
 
         try:
             for product in products:
@@ -60,6 +157,12 @@ class StockQueueService:
                 ).scalar_one_or_none()
 
                 if item is None:
+                    if active_run is None:
+                        active_run = self._get_or_create_active_run(
+                            db,
+                            warehouse_id,
+                        )
+
                     item = StockSyncItem(
                         warehouse_id=warehouse_id,
                         chrt_id=product.chrt_id,
@@ -70,7 +173,9 @@ class StockQueueService:
                         quantity=product.quantity,
                         status="pending",
                         attempts=0,
+                        run_id=active_run.id,
                     )
+
                     db.add(item)
                     created += 1
                     continue
@@ -101,6 +206,12 @@ class StockQueueService:
                     unchanged += 1
                     continue
 
+                if active_run is None:
+                    active_run = self._get_or_create_active_run(
+                        db,
+                        warehouse_id,
+                    )
+
                 item.barcode = product.barcode
                 item.barcodes = list(product.barcodes)
                 item.quantity = product.quantity
@@ -113,7 +224,13 @@ class StockQueueService:
                 item.last_response = None
                 item.last_attempt_at = None
                 item.succeeded_at = None
+                item.run_id = active_run.id
+
                 updated += 1
+
+            if active_run is not None:
+                db.flush()
+                self._refresh_run(db, active_run.id)
 
             db.commit()
 
@@ -127,6 +244,7 @@ class StockQueueService:
             "updated": updated,
             "unchanged": unchanged,
             "total": len(products),
+            "run_id": active_run.id if active_run is not None else None,
         }
 
         logger.info("Stock queue updated: %s", result)
@@ -226,8 +344,6 @@ class StockQueueService:
         item.last_error = None
 
         if item.quantity != processed_quantity:
-            # The CSV changed while the old quantity was being sent.
-            # Do not mark the new desired quantity as successful.
             item.status = "pending"
             item.next_retry_at = None
             item.succeeded_at = None
@@ -237,6 +353,9 @@ class StockQueueService:
             item.next_retry_at = None
             item.succeeded_at = utc_now()
             result = "succeeded"
+
+        db.flush()
+        self._refresh_run(db, item.run_id)
 
         db.commit()
         return result
@@ -273,6 +392,9 @@ class StockQueueService:
             )
             result = "retry_wait"
 
+        db.flush()
+        self._refresh_run(db, item.run_id)
+
         db.commit()
         return result
 
@@ -304,6 +426,9 @@ class StockQueueService:
             item.status = "failed"
             item.next_retry_at = None
             result = "failed"
+
+        db.flush()
+        self._refresh_run(db, item.run_id)
 
         db.commit()
         return result
