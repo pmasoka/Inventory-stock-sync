@@ -133,6 +133,51 @@ def get_latest_sync_run():
     finally:
         db.close()
 
+
+def get_failed_product_details(limit=100):
+    """Return recent failed products without exposing raw API requests."""
+    db = SessionLocal()
+
+    try:
+        items = db.execute(
+            select(StockSyncItem)
+            .where(StockSyncItem.status == "failed")
+            .order_by(
+                StockSyncItem.updated_at.desc(),
+                StockSyncItem.id.desc(),
+            )
+            .limit(limit)
+        ).scalars().all()
+
+        return [
+            {
+                "id": item.id,
+                "warehouse_id": item.warehouse_id,
+                "chrt_id": item.chrt_id,
+                "nm_id": item.nm_id,
+                "vendor_code": item.vendor_code,
+                "barcode": item.barcode,
+                "barcodes": item.barcodes or [],
+                "quantity": item.quantity,
+                "attempts": item.attempts,
+                "last_http_status": item.last_http_status,
+                "last_error": item.last_error,
+                "last_attempt_at": (
+                    item.last_attempt_at.isoformat()
+                    if item.last_attempt_at else None
+                ),
+                "updated_at": (
+                    item.updated_at.isoformat()
+                    if item.updated_at else None
+                ),
+            }
+            for item in items
+        ]
+
+    finally:
+        db.close()
+
+
 def enqueue_stock_updates(warehouse_id, products):
     """Add the prepared stock plan to the persistent queue."""
     db = SessionLocal()
@@ -404,21 +449,18 @@ def root():
         "live_synchronization_enabled": settings.WB_STOCK_SYNC_ENABLED,
     }
 
-
 @app.get("/health")
 def health_check():
     return {"status": "healthy"}
 
-
 @app.get("/api/v1/stock/status")
 def get_stock_status():
-    if settings.WB_STOCK_SYNC_ENABLED:
-        try:
-            refresh_queue_monitoring()
-        except Exception:
-            logger.exception(
-                "Could not refresh stock queue monitoring counts"
-            )
+    try:
+        refresh_queue_monitoring()
+    except Exception:
+        logger.exception(
+            "Could not refresh stock queue monitoring counts"
+        )
 
     try:
         latest_run = get_latest_sync_run()
@@ -427,6 +469,12 @@ def get_stock_status():
             "Could not retrieve the latest synchronization run"
         )
         latest_run = None
+
+    try:
+        failed_product_details = get_failed_product_details(limit=100)
+    except Exception:
+        logger.exception("Could not retrieve failed product details")
+        failed_product_details = []
 
     last_sync_completed_at = (
         latest_run["completed_at"]
@@ -457,5 +505,6 @@ def get_stock_status():
         "sync_run_failed_products": (
             latest_run["failed_products"] if latest_run else 0
         ),
+        "failed_product_details": failed_product_details,
         "errors": list(stock_monitor_state["errors"]),
     }

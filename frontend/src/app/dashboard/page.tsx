@@ -25,6 +25,22 @@ interface LatestSyncRun {
   completed_at: string | null;
 }
 
+interface FailedProduct {
+  id: number;
+  warehouse_id: number;
+  chrt_id: number;
+  nm_id: number | null;
+  vendor_code: string | null;
+  barcode: string;
+  barcodes: string[];
+  quantity: number;
+  attempts: number;
+  last_http_status: number | null;
+  last_error: string | null;
+  last_attempt_at: string | null;
+  updated_at: string | null;
+}
+
 interface StockStatus {
   status: string;
   mode: string;
@@ -63,6 +79,7 @@ interface StockStatus {
   sync_run_total_products: number;
   sync_run_successful_products: number;
   sync_run_failed_products: number;
+  failed_product_details: FailedProduct[];
 
   live_synchronization_enabled: boolean;
   zero_stock_protection_enabled: boolean;
@@ -693,11 +710,99 @@ export default function DashboardPage() {
                 {formatNumber(stockStatus.queue_unchanged)}
               </p>
 
-              <p className="monitoring-note">
-                The dashboard currently displays failed product counts.
-                Displaying the individual failed product identities is
-                still a remaining task.
-              </p>
+             <h4>Individual Failed Products</h4>
+
+{stockStatus.failed_product_details?.length > 0 ? (
+  <div className="failed-products-list">
+    <p>
+      Showing the latest{" "}
+      {stockStatus.failed_product_details.length} failed
+      product records (maximum 100).
+    </p>
+
+    {stockStatus.failed_product_details.map((product) => (
+      <div className="dashboard-card" key={product.id}>
+        <p>
+          <strong>Queue item ID:</strong> {product.id}
+        </p>
+
+        <p>
+          <strong>Barcode:</strong> {product.barcode}
+        </p>
+
+        <p>
+          <strong>Related barcodes:</strong>{" "}
+          {product.barcodes?.length
+            ? product.barcodes.join(", ")
+            : product.barcode}
+        </p>
+
+        <p>
+          <strong>Wildberries chrtID:</strong>{" "}
+          {product.chrt_id}
+        </p>
+
+        <p>
+          <strong>Wildberries nmID:</strong>{" "}
+          {product.nm_id ?? "Not available"}
+        </p>
+
+        <p>
+          <strong>Vendor code:</strong>{" "}
+          {product.vendor_code ?? "Not available"}
+        </p>
+
+        <p>
+          <strong>Warehouse ID:</strong>{" "}
+          {product.warehouse_id}
+        </p>
+
+        <p>
+          <strong>Requested quantity:</strong>{" "}
+          {product.quantity}
+        </p>
+
+        <p>
+          <strong>Total attempts:</strong>{" "}
+          {product.attempts}
+        </p>
+
+        <p>
+          <strong>Last HTTP status:</strong>{" "}
+          {product.last_http_status ?? "Not available"}
+        </p>
+
+        <p>
+          <strong>Last attempt:</strong>{" "}
+          {formatDate(product.last_attempt_at)}
+        </p>
+
+        <p>
+          <strong>Last updated:</strong>{" "}
+          {formatDate(product.updated_at)}
+        </p>
+
+        <p>
+          <strong>Failure reason:</strong>
+        </p>
+
+        <pre className="error-details">
+          {product.last_error || "No error message recorded."}
+        </pre>
+      </div>
+    ))}
+  </div>
+) : (
+  <p className="monitoring-note">
+    No permanently failed products are currently recorded.
+  </p>
+)}
+
+<p className="monitoring-note">
+  This list shows products whose queue status is failed.
+  Products waiting for another retry are shown separately
+  in Requirement 6.
+</p>
             </div>
 
             {/* Account information */}

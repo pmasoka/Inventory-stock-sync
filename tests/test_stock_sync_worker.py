@@ -279,3 +279,92 @@ def test_changed_quantity_can_remain_pending(monkeypatch):
     # quantity changed while the old quantity was being processed.
     assert result["status"] == "pending"
     assert len(queue.success_calls) == 1
+
+
+def test_product_retries_multiple_times_and_eventually_succeeds(
+    monkeypatch,
+):
+    queue = FakeQueueService(
+        items=[
+            make_item(attempts=1),
+            make_item(attempts=2),
+            make_item(attempts=3),
+            make_item(attempts=4),
+        ]
+    )
+
+    def claim_next_one_at_a_time(db, limit=1):
+        queue.claim_calls.append(limit)
+        if not queue.items:
+            return []
+        return [queue.items.pop(0)]
+
+    queue.claim_next = claim_next_one_at_a_time
+
+    stock = FakeStockService()
+    stock.results = [
+        make_result(
+            status="retry",
+            http_status=503,
+            retryable=True,
+            error="Service unavailable",
+        ),
+        make_result(
+            status="retry",
+            http_status=429,
+            retryable=True,
+            error="Rate limit exceeded",
+        ),
+        make_result(
+            status="retry",
+            http_status=502,
+            retryable=True,
+            error="Bad gateway",
+        ),
+        make_result(
+            status="succeeded",
+            http_status=204,
+        ),
+    ]
+
+    def update_and_verify(warehouse_id, product):
+        stock.calls.append({
+            "warehouse_id": warehouse_id,
+            "product": product,
+        })
+        return stock.results.pop(0)
+
+    stock.update_and_verify = update_and_verify
+
+    sessions = []
+
+    worker = configure_worker(
+        monkeypatch, queue, stock, sessions
+    )
+
+    results = [
+        worker.process_next(),
+        worker.process_next(),
+        worker.process_next(),
+        worker.process_next(),
+    ]
+
+    assert [result["status"] for result in results] == [
+        "retry_wait",
+        "retry_wait",
+        "retry_wait",
+        "succeeded",
+    ]
+
+    assert [call["delay_seconds"] for call in queue.retry_calls] == [
+        30,
+        60,
+        120,
+    ]
+
+    assert len(queue.retry_calls) == 3
+    assert len(queue.success_calls) == 1
+    assert queue.failed_calls == []
+    assert len(stock.calls) == 4
+    assert stock.results == []
+    assert all(session.closed for session in sessions)
