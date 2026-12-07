@@ -1,16 +1,349 @@
 
+import asyncio
+import logging
+from contextlib import asynccontextmanager, suppress
+from datetime import datetime, timezone
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import func, select
 
 from app.core.config import settings
 from app.api.v1.auth import router as auth_router
+from app.db.session import SessionLocal
+from app.models.stock_sync_item import StockSyncItem
+from app.services.stock_queue_service import StockQueueService
+from app.services.stock_sync_orchestrator import StockSyncOrchestrator
+from app.services.stock_sync_worker import StockSyncWorker
+
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+
+stock_monitor_state = {
+    "status": "waiting",
+    "mode": "dry_run",
+    "checked_at": None,
+    "last_run_completed_at": None,
+    "last_dry_run_completed_at": None,
+    "last_sync_completed_at": None,
+    "warehouse_id": None,
+    "csv_status": None,
+    "total_rows": 0,
+    "unique_products": 0,
+    "planned_updates": 0,
+    "unmatched_barcodes": 0,
+    "ambiguous_barcodes": 0,
+    "conflicting_barcodes": 0,
+    "queue_created": 0,
+    "queue_updated": 0,
+    "queue_unchanged": 0,
+    "pending_products": 0,
+    "processing_products": 0,
+    "retry_wait_products": 0,
+    "successful_updates": None,
+    "failed_products": None,
+    "requests_sent": 0,
+    "errors": [],
+}
+
+
+def utc_timestamp():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def get_queue_counts():
+    """Return persistent queue counts grouped by status."""
+    db = SessionLocal()
+
+    try:
+        rows = db.execute(
+            select(
+                StockSyncItem.status,
+                func.count(StockSyncItem.id),
+            ).group_by(StockSyncItem.status)
+        ).all()
+
+        counts = {
+            "pending": 0,
+            "processing": 0,
+            "retry_wait": 0,
+            "succeeded": 0,
+            "failed": 0,
+        }
+
+        for status, count in rows:
+            counts[status] = count
+
+        return counts
+
+    finally:
+        db.close()
+
+
+def refresh_queue_monitoring():
+    """Refresh dashboard values from the persistent database queue."""
+    counts = get_queue_counts()
+
+    stock_monitor_state.update({
+        "pending_products": counts["pending"],
+        "processing_products": counts["processing"],
+        "retry_wait_products": counts["retry_wait"],
+        "successful_updates": counts["succeeded"],
+        "failed_products": counts["failed"],
+    })
+
+    return counts
+
+
+def enqueue_stock_updates(warehouse_id, products):
+    """Add the prepared stock plan to the persistent queue."""
+    db = SessionLocal()
+
+    try:
+        queue_service = StockQueueService()
+
+        return queue_service.enqueue_updates(
+            db=db,
+            warehouse_id=warehouse_id,
+            products=products,
+        )
+
+    finally:
+        db.close()
+
+
+async def stock_file_monitor():
+    """
+    Check the CSV periodically.
+
+    When live synchronization is disabled, this function only
+    prepares and reports a dry run.
+
+    When explicitly enabled, it adds valid plans to the database
+    queue. The separate worker processes queued products.
+    """
+    orchestrator = StockSyncOrchestrator()
+
+    while True:
+        try:
+            result = await asyncio.to_thread(
+                orchestrator.run_dry_run
+            )
+
+            completed_at = utc_timestamp()
+            live_enabled = settings.WB_STOCK_SYNC_ENABLED
+
+            stock_monitor_state.update({
+                "status": result.status,
+                "mode": "live_queue" if live_enabled else "dry_run",
+                "checked_at": completed_at,
+                "last_run_completed_at": completed_at,
+                "last_dry_run_completed_at": completed_at,
+                "warehouse_id": result.warehouse_id,
+                "csv_status": result.csv_status,
+                "total_rows": result.csv_rows,
+                "unique_products": result.csv_unique_barcodes,
+                "planned_updates": result.planned_updates,
+                "unmatched_barcodes": result.unmatched_barcodes,
+                "ambiguous_barcodes": result.ambiguous_barcodes,
+                "conflicting_barcodes": result.conflicting_barcodes,
+                "errors": list(result.errors),
+            })
+
+            if result.status != "dry_run_ready":
+                logger.warning(
+                    "Stock planning finished with status: %s",
+                    result.status,
+                )
+
+            elif not live_enabled:
+                logger.info(
+                    "Dry run completed. No queue updates or API "
+                    "requests will be made. Planned products: %s",
+                    result.planned_updates,
+                )
+
+            elif (
+                result.csv_status in ("missing", "empty")
+                and not settings.WB_ALLOW_ZERO_STOCK_ON_EMPTY_FILE
+            ):
+                message = (
+                    "Stock queue update blocked: CSV is missing or empty. "
+                    "Zero-stock protection is disabled."
+                )
+
+                stock_monitor_state.update({
+                    "status": "zero_stock_blocked",
+                    "errors": [*result.errors, message],
+                })
+
+                logger.warning(message)
+
+            elif result.csv_status == "invalid":
+                logger.error(
+                    "Stock queue update blocked because the CSV is invalid."
+                )
+
+            elif result.csv_status == "ok" or (
+                result.csv_status in ("missing", "empty")
+                and settings.WB_ALLOW_ZERO_STOCK_ON_EMPTY_FILE
+            ):
+                queue_result = await asyncio.to_thread(
+                    enqueue_stock_updates,
+                    result.warehouse_id,
+                    result.updates,
+                )
+
+                stock_monitor_state.update({
+                    "status": "queue_updated",
+                    "queue_created": queue_result["created"],
+                    "queue_updated": queue_result["updated"],
+                    "queue_unchanged": queue_result["unchanged"],
+                })
+
+                refresh_queue_monitoring()
+
+                logger.info(
+                    "Stock queue prepared: created=%s updated=%s "
+                    "unchanged=%s total=%s",
+                    queue_result["created"],
+                    queue_result["updated"],
+                    queue_result["unchanged"],
+                    queue_result["total"],
+                )
+
+            else:
+                logger.warning(
+                    "Stock queue update skipped for CSV status: %s",
+                    result.csv_status,
+                )
+
+        except Exception:
+            logger.exception(
+                "Unexpected error during stock file monitoring"
+            )
+
+            stock_monitor_state.update({
+                "status": "error",
+                "checked_at": utc_timestamp(),
+                "mode": (
+                    "live_queue"
+                    if settings.WB_STOCK_SYNC_ENABLED
+                    else "dry_run"
+                ),
+                "errors": [
+                    "Unexpected error during stock monitoring. "
+                    "Check backend logs."
+                ],
+            })
+
+        await asyncio.sleep(
+            max(1, settings.STOCKS_POLL_INTERVAL_SECONDS)
+        )
+
+
+async def stock_queue_worker():
+    """
+    Process one queued product at a time.
+
+    This task is started only when live synchronization is enabled.
+    One worker instance is reused to preserve API rate limiting.
+    """
+    worker = StockSyncWorker()
+
+    logger.info("Stock queue worker started")
+
+    while True:
+        try:
+            result = await asyncio.to_thread(
+                worker.process_next
+            )
+
+            if result is None:
+                await asyncio.sleep(
+                    max(0.1, settings.STOCK_QUEUE_POLL_INTERVAL_SECONDS)
+                )
+                continue
+
+            requests_sent = result.get("requests_sent", 0) or 0
+
+            stock_monitor_state["requests_sent"] += requests_sent
+
+            if result.get("error"):
+                logger.warning(
+                    "Stock worker item %s: %s",
+                    result.get("item_id"),
+                    result["error"],
+                )
+
+            refresh_queue_monitoring()
+
+        except Exception:
+            logger.exception(
+                "Unexpected error in stock queue worker loop"
+            )
+
+            await asyncio.sleep(
+                max(1, settings.STOCK_QUEUE_POLL_INTERVAL_SECONDS)
+            )
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    tasks = []
+
+    if settings.WB_STOCK_SYNC_ENABLED and not settings.WB_API_TOKEN:
+        raise RuntimeError(
+            "Live stock synchronization is enabled, "
+            "but WB_API_TOKEN is not configured."
+        )
+
+    monitor_task = asyncio.create_task(stock_file_monitor())
+    tasks.append(monitor_task)
+
+    logger.info(
+        "Stock file monitoring started. Interval: %s seconds",
+        settings.STOCKS_POLL_INTERVAL_SECONDS,
+    )
+
+    if settings.WB_STOCK_SYNC_ENABLED:
+        worker_task = asyncio.create_task(stock_queue_worker())
+        tasks.append(worker_task)
+
+        logger.warning(
+            "LIVE STOCK SYNCHRONIZATION IS ENABLED. "
+            "The queue worker can send stock updates to the configured "
+            "training API. Use only one Uvicorn worker process."
+        )
+    else:
+        logger.info(
+            "Live synchronization is disabled. "
+            "Only dry-run monitoring is active."
+        )
+
+    try:
+        yield
+
+    finally:
+        for task in tasks:
+            task.cancel()
+
+        for task in tasks:
+            with suppress(asyncio.CancelledError):
+                await task
+
+        logger.info("Stock monitoring and worker tasks stopped")
+
 
 app = FastAPI(
     title=settings.APP_NAME,
     debug=settings.DEBUG,
+    lifespan=lifespan,
 )
 
-# CORS configuration
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[settings.FRONTEND_URL],
@@ -19,20 +352,39 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Authentication routes
-app.include_router(
-    auth_router,
-    prefix="/api/v1",
-)
+
+app.include_router(auth_router, prefix="/api/v1")
+
 
 @app.get("/")
 def root():
     return {
-        "message": "Wildberries Stock Synchronization API"
+        "message": "Wildberries Stock Synchronization API",
+        "mode": (
+            "live_queue"
+            if settings.WB_STOCK_SYNC_ENABLED
+            else "dry_run"
+        ),
+        "live_synchronization_enabled": settings.WB_STOCK_SYNC_ENABLED,
     }
+
 
 @app.get("/health")
 def health_check():
+    return {"status": "healthy"}
+
+
+@app.get("/api/v1/stock/status")
+def get_stock_status():
+    if settings.WB_STOCK_SYNC_ENABLED:
+        try:
+            refresh_queue_monitoring()
+        except Exception:
+            logger.exception(
+                "Could not refresh stock queue monitoring counts"
+            )
+
     return {
-        "status": "healthy"
+        **stock_monitor_state,
+        "errors": list(stock_monitor_state["errors"]),
     }

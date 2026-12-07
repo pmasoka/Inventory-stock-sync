@@ -27,16 +27,28 @@ class Settings(BaseSettings):
 
     FRONTEND_URL: str = "http://localhost:3000"
 
+    STOCKS_FILE_PATH: str = "exchange/stocks.csv"
+
+    # Live stock synchronization is disabled by default.
+    WB_STOCK_SYNC_ENABLED: bool = False
+
+    # Empty/missing CSV can zero every mapped product only
+    # when this separate safeguard is explicitly enabled.
+    WB_ALLOW_ZERO_STOCK_ON_EMPTY_FILE: bool = False
+
+    # How frequently the queue worker checks for pending products.
+    STOCK_QUEUE_POLL_INTERVAL_SECONDS: float = 1.0
+
+    STOCKS_POLL_INTERVAL_SECONDS: int = 60
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore"
     )
 
-
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
-
 
 settings = get_settings()
