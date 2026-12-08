@@ -1,7 +1,6 @@
 
 import json
 import logging
-import time
 
 from dataclasses import asdict, dataclass
 from typing import Any
@@ -10,6 +9,7 @@ import httpx
 
 from app.core.config import settings
 from app.services.product_mapping_service import StockUpdate
+from app.services.rate_limiter import wildberries_rate_limiter
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +56,7 @@ class WildberriesStockService:
         self,
         base_url: str | None = None,
         token: str | None = None,
-        min_request_interval: float = 1.1,
+        min_request_interval: float | None = None,
         timeout: float = 30.0,
     ):
         self.base_url = (
@@ -67,11 +67,17 @@ class WildberriesStockService:
             settings.WB_API_TOKEN if token is None else token
         )
 
+        configured_interval = (
+            settings.WB_MIN_REQUEST_INTERVAL_SECONDS
+            if min_request_interval is None
+            else min_request_interval
+        )
+
         self.min_request_interval = max(
-            0.0, min_request_interval
+            0.0, configured_interval
         )
         self.timeout = timeout
-        self.last_request_time = 0.0
+        self.rate_limiter = wildberries_rate_limiter
 
     @staticmethod
     def _safe_headers(headers: Any) -> dict[str, str]:
@@ -107,12 +113,7 @@ class WildberriesStockService:
         }
 
     def _wait_for_rate_limit(self) -> None:
-        elapsed = time.monotonic() - self.last_request_time
-
-        remaining = self.min_request_interval - elapsed
-
-        if remaining > 0:
-            time.sleep(remaining)
+        self.rate_limiter.wait(self.min_request_interval)
 
     def _send_request(
         self,
@@ -122,8 +123,6 @@ class WildberriesStockService:
         payload: dict[str, Any],
     ) -> httpx.Response:
         self._wait_for_rate_limit()
-
-        self.last_request_time = time.monotonic()
 
         logger.info(
             "WB API request: method=%s url=%s payload=%s",

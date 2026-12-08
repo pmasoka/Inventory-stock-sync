@@ -324,19 +324,6 @@ async def stock_file_monitor():
             max(1, settings.STOCKS_POLL_INTERVAL_SECONDS)
         )
 
-
-async def stock_queue_worker():
-    """
-    Process one queued product at a time.
-
-    This task is started only when live synchronization is enabled.
-    One worker instance is reused to preserve API rate limiting.
-    """
-    worker = StockSyncWorker()
-
-    logger.info("Stock queue worker started")
-
-    while True:
         try:
             result = await asyncio.to_thread(
                 worker.process_next
@@ -369,7 +356,62 @@ async def stock_queue_worker():
             await asyncio.sleep(
                 max(1, settings.STOCK_QUEUE_POLL_INTERVAL_SECONDS)
             )
+async def stock_queue_worker(worker_number: int = 1):
+    """
+    Process individual products from the persistent queue.
 
+    Each worker has its own StockSyncWorker instance.
+    All instances share the process-wide Wildberries rate limiter.
+    """
+
+    worker = StockSyncWorker()
+
+    logger.info(
+        "Stock queue worker %s started",
+        worker_number,
+    )
+
+    while True:
+        try:
+            result = await asyncio.to_thread(
+                worker.process_next
+            )
+
+            if result is None:
+                await asyncio.sleep(
+                    max(
+                        0.1,
+                        settings.STOCK_QUEUE_POLL_INTERVAL_SECONDS,
+                    )
+                )
+                continue
+
+            requests_sent = result.get("requests_sent", 0) or 0
+
+            stock_monitor_state["requests_sent"] += requests_sent
+
+            if result.get("error"):
+                logger.warning(
+                    "Stock worker %s item %s: %s",
+                    worker_number,
+                    result.get("item_id"),
+                    result["error"],
+                )
+
+            refresh_queue_monitoring()
+
+        except Exception:
+            logger.exception(
+                "Unexpected error in stock queue worker %s",
+                worker_number,
+            )
+
+            await asyncio.sleep(
+                max(
+                    1,
+                    settings.STOCK_QUEUE_POLL_INTERVAL_SECONDS,
+                )
+            )
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -390,13 +432,24 @@ async def lifespan(app: FastAPI):
     )
 
     if settings.WB_STOCK_SYNC_ENABLED:
-        worker_task = asyncio.create_task(stock_queue_worker())
-        tasks.append(worker_task)
+        concurrency = max(
+            1,
+            int(settings.STOCK_SYNC_CONCURRENCY),
+        )
+
+        for worker_number in range(1, concurrency + 1):
+            worker_task = asyncio.create_task(
+                stock_queue_worker(worker_number)
+            )
+            tasks.append(worker_task)
 
         logger.warning(
             "LIVE STOCK SYNCHRONIZATION IS ENABLED. "
-            "The queue worker can send stock updates to the configured "
-            "training API. Use only one Uvicorn worker process."
+            "Started %s queue workers. "
+            "Request interval: %s seconds. "
+            "Use only one Uvicorn worker process.",
+            concurrency,
+            settings.WB_MIN_REQUEST_INTERVAL_SECONDS,
         )
     else:
         logger.info(

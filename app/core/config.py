@@ -39,6 +39,12 @@ class Settings(BaseSettings):
     # How frequently the queue worker checks for pending products.
     STOCK_QUEUE_POLL_INTERVAL_SECONDS: float = 1.0
 
+    # Minimum time between Wildberries API request starts.
+    WB_MIN_REQUEST_INTERVAL_SECONDS: float = 1.1
+
+    # Number of concurrent queue-processing workers.
+    STOCK_SYNC_CONCURRENCY: int = 1
+
     STOCKS_POLL_INTERVAL_SECONDS: int = 60
 
     model_config = SettingsConfigDict(
