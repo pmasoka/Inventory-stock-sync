@@ -42,7 +42,7 @@ export default function AuthForm({ mode }: AuthFormProps) {
           body: JSON.stringify({ username, email, password }),
         });
 
-        setSuccess("Registration successful! You can now log in.");
+        setSuccess("Регистрация прошла успешно! Теперь вы можете войти. / Registration successful! You can now log in.");
         setUsername("");
         setEmail("");
         setPassword("");
@@ -60,7 +60,7 @@ export default function AuthForm({ mode }: AuthFormProps) {
       }
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Something went wrong."
+        err instanceof Error ? err.message : "Произошла ошибка. / Something went wrong."
       );
     } finally {
       setLoading(false);
@@ -75,12 +75,16 @@ export default function AuthForm({ mode }: AuthFormProps) {
           <span>Wildberries Sync</span>
         </div>
 
-        <h1>{isRegister ? "Create your account" : "Welcome back"}</h1>
+        <h1>
+          {isRegister
+            ? "Создать аккаунт / Create your account"
+            : "С возвращением! / Welcome back!"}
+        </h1>
 
         <p className="auth-description">
           {isRegister
-            ? "Register to manage your Wildberries stock synchronization."
-            : "Sign in to access your stock synchronization dashboard."}
+            ? "Зарегистрируйтесь для управления синхронизацией остатков Wildberries. / Register to manage your Wildberries stock synchronization."
+            : "Войдите, чтобы открыть панель управления синхронизацией остатков. / Sign in to access your stock synchronization dashboard."}
         </p>
 
         {error && <div className="message error-message">{error}</div>}
@@ -89,12 +93,14 @@ export default function AuthForm({ mode }: AuthFormProps) {
         <form onSubmit={handleSubmit}>
           {isRegister && (
             <div className="form-group">
-              <label htmlFor="username">Username</label>
+              <label htmlFor="username">
+                Имя пользователя / Username
+              </label>
               <input
                 id="username"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="Enter your username"
+                placeholder="Введите имя пользователя / Enter your username"
                 minLength={3}
                 maxLength={50}
                 required
@@ -103,7 +109,9 @@ export default function AuthForm({ mode }: AuthFormProps) {
           )}
 
           <div className="form-group">
-            <label htmlFor="email">Email address</label>
+            <label htmlFor="email">
+              Электронная почта / Email address
+            </label>
             <input
               id="email"
               type="email"
@@ -115,13 +123,15 @@ export default function AuthForm({ mode }: AuthFormProps) {
           </div>
 
           <div className="form-group">
-            <label htmlFor="password">Password</label>
+            <label htmlFor="password">
+              Пароль / Password
+            </label>
             <input
               id="password"
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="Enter your password"
+              placeholder="Введите пароль / Enter your password"
               minLength={8}
               maxLength={128}
               required
@@ -130,23 +140,24 @@ export default function AuthForm({ mode }: AuthFormProps) {
 
           <button className="auth-button" disabled={loading}>
             {loading
-              ? "Please wait..."
+              ? "Пожалуйста, подождите... / Please wait..."
               : isRegister
-                ? "Create account"
-                : "Sign in"}
+                ? "Создать аккаунт / Create account"
+                : "Войти / Sign in"}
           </button>
         </form>
 
         <p className="auth-footer">
           {isRegister
-            ? "Already have an account?"
-            : "Don't have an account?"}{" "}
+            ? "Уже есть аккаунт? / Already have an account?"
+            : "Нет аккаунта? / Don't have an account?"}{" "}
           <Link href={isRegister ? "/login" : "/register"}>
-            {isRegister ? "Sign in" : "Create account"}
+            {isRegister
+              ? "Войти / Sign in"
+              : "Создать аккаунт / Create account"}
           </Link>
         </p>
       </section>
     </main>
   );
 }
-

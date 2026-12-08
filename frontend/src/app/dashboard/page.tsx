@@ -86,20 +86,38 @@ interface StockStatus {
   stocks_poll_interval_seconds: number;
 }
 
+/* Bilingual text helper: Russian first, English underneath. */
+function Bilingual({
+  ru,
+  en,
+}: {
+  ru: string;
+  en: string;
+}) {
+  return (
+    <span className="bilingual-text">
+      <span>{ru}</span>
+      <small>{en}</small>
+    </span>
+  );
+}
+
 function formatDate(value: string | null | undefined) {
-  if (!value) return "Not available yet";
+  if (!value) return "Пока нет данных / Not available yet";
 
   const date = new Date(value);
 
   if (Number.isNaN(date.getTime())) {
-    return "Invalid date";
+    return "Некорректная дата / Invalid date";
   }
 
   return date.toLocaleString();
 }
 
 function formatNumber(value: number | null | undefined) {
-  return value == null ? "Not available yet" : value.toLocaleString();
+  return value == null
+    ? "Пока нет данных / Not available yet"
+    : value.toLocaleString();
 }
 
 function formatStatus(value: string | null | undefined) {
@@ -117,7 +135,7 @@ function RequirementTitle({
 }) {
   return (
     <h3>
-      Requirement {number} — {children}
+      Требование {number} / Requirement {number} — {children}
     </h3>
   );
 }
@@ -154,7 +172,7 @@ export default function DashboardPage() {
           setStockError(
             err instanceof Error
               ? err.message
-              : "Unable to load stock monitoring information."
+              : "Не удалось загрузить данные мониторинга запасов. / Unable to load stock monitoring information."
           );
         }
       }
@@ -194,7 +212,7 @@ export default function DashboardPage() {
           setError(
             err instanceof Error
               ? err.message
-              : "Unable to load your account."
+              : "Не удалось загрузить ваш аккаунт. / Unable to load your account."
           );
 
           clearToken();
@@ -224,13 +242,22 @@ export default function DashboardPage() {
   }
 
   if (loading) {
-    return <main className="dashboard-page">Loading dashboard...</main>;
+    return (
+      <main className="dashboard-page">
+        <Bilingual
+          ru="Загрузка панели управления..."
+          en="Loading dashboard..."
+        />
+      </main>
+    );
   }
 
   if (!user) {
     return (
       <main className="dashboard-page">
-        <p>{error || "Redirecting to login..."}</p>
+        <p>
+          {error || "Перенаправление на страницу входа... / Redirecting to login..."}
+        </p>
       </main>
     );
   }
@@ -261,17 +288,32 @@ export default function DashboardPage() {
       <header className="dashboard-header">
         <div>
           <h1>Wildberries Stock Sync</h1>
-          <p>Assignment requirements monitoring dashboard</p>
+          <p>
+            <Bilingual
+              ru="Панель мониторинга требований задания"
+              en="Assignment requirements monitoring dashboard"
+            />
+          </p>
         </div>
 
         <button onClick={handleLogout} className="logout-button">
-          Logout
+          <Bilingual ru="Выйти" en="Logout" />
         </button>
       </header>
 
       <section className="dashboard-content">
-        <h2>Welcome, {user.username}!</h2>
-        <p>You are successfully logged in.</p>
+        <h2>
+          Добро пожаловать, {user.username}!
+          <br />
+          <small>Welcome, {user.username}!</small>
+        </h2>
+
+        <p>
+          <Bilingual
+            ru="Вы успешно вошли в систему."
+            en="You are successfully logged in."
+          />
+        </p>
 
         {stockError && (
           <div className="dashboard-card">
@@ -281,7 +323,12 @@ export default function DashboardPage() {
 
         {!stockStatus && !stockError && (
           <div className="dashboard-card">
-            <p>Waiting for the first stock monitoring result...</p>
+            <p>
+              <Bilingual
+                ru="Ожидание первого результата мониторинга запасов..."
+                en="Waiting for the first stock monitoring result..."
+              />
+            </p>
           </div>
         )}
 
@@ -290,20 +337,36 @@ export default function DashboardPage() {
             {/* REQUIREMENT 1 */}
             <div className="dashboard-card">
               <RequirementTitle number="1">
-                Read exchange/stocks.csv Every Minute
+                <Bilingual
+                  ru="Чтение файла exchange/stocks.csv каждую минуту"
+                  en="Read exchange/stocks.csv Every Minute"
+                />
               </RequirementTitle>
 
               <p>
-                <strong>Stock file:</strong> exchange/stocks.csv
+                <strong>
+                  <Bilingual ru="Файл запасов:" en="Stock file:" />
+                </strong>{" "}
+                exchange/stocks.csv
               </p>
 
               <p>
-                <strong>File monitoring interval:</strong>{" "}
-                {pollingInterval} seconds
+                <strong>
+                  <Bilingual
+                    ru="Интервал проверки файла:"
+                    en="File monitoring interval:"
+                  />
+                </strong>{" "}
+                {pollingInterval} секунд / seconds
               </p>
 
               <p>
-                <strong>CSV file status:</strong>{" "}
+                <strong>
+                  <Bilingual
+                    ru="Статус CSV-файла:"
+                    en="CSV file status:"
+                  />
+                </strong>{" "}
                 <span
                   className={
                     fileIsValid ? "status-success" : "status-warning"
@@ -314,117 +377,216 @@ export default function DashboardPage() {
               </p>
 
               <p>
-                <strong>Total CSV rows:</strong>{" "}
+                <strong>
+                  <Bilingual
+                    ru="Всего строк в CSV:"
+                    en="Total CSV rows:"
+                  />
+                </strong>{" "}
                 {formatNumber(stockStatus.total_rows)}
               </p>
 
               <p>
-                <strong>Unique barcodes:</strong>{" "}
+                <strong>
+                  <Bilingual
+                    ru="Уникальные штрихкоды:"
+                    en="Unique barcodes:"
+                  />
+                </strong>{" "}
                 {formatNumber(stockStatus.unique_products)}
               </p>
 
               <p>
-                <strong>Last file check:</strong>{" "}
+                <strong>
+                  <Bilingual
+                    ru="Последняя проверка файла:"
+                    en="Last file check:"
+                  />
+                </strong>{" "}
                 {formatDate(stockStatus.checked_at)}
               </p>
 
               <p className="monitoring-note">
+                Сервер проверяет файл с данными о запасах каждые{" "}
+                {pollingInterval} секунд.
+                <br />
                 The backend checks the stock file every{" "}
-                {pollingInterval} seconds. The dashboard refreshes its
-                monitoring information every 15 seconds.
+                {pollingInterval} seconds.
+                <br />
+                Панель обновляет информацию мониторинга каждые 15 секунд.
+                <br />
+                The dashboard refreshes its monitoring information every 15 seconds.
               </p>
             </div>
 
             {/* REQUIREMENT 2 */}
             <div className="dashboard-card">
               <RequirementTitle number="2">
-                Send Stock Levels to Wildberries Using the Official Seller API
+                <Bilingual
+                  ru="Передача остатков в Wildberries через официальный API продавца"
+                  en="Send Stock Levels to Wildberries Using the Official Seller API"
+                />
               </RequirementTitle>
 
               <p>
-                <strong>Configured warehouse ID:</strong>{" "}
-                {stockStatus.warehouse_id ?? "Not available"}
+                <strong>
+                  <Bilingual
+                    ru="ID настроенного склада:"
+                    en="Configured warehouse ID:"
+                  />
+                </strong>{" "}
+                {stockStatus.warehouse_id ?? "Недоступно / Not available"}
               </p>
 
               <p>
-                <strong>Live synchronization:</strong>{" "}
+                <strong>
+                  <Bilingual
+                    ru="Синхронизация в реальном времени:"
+                    en="Live synchronization:"
+                  />
+                </strong>{" "}
                 <span
                   className={
                     liveEnabled ? "status-success" : "status-warning"
                   }
                 >
-                  {liveEnabled ? "ENABLED" : "DISABLED"}
+                  {liveEnabled
+                    ? "ВКЛЮЧЕНА / ENABLED"
+                    : "ОТКЛЮЧЕНА / DISABLED"}
                 </span>
               </p>
 
               <p>
-                <strong>Synchronization mode:</strong>{" "}
+                <strong>
+                  <Bilingual
+                    ru="Режим синхронизации:"
+                    en="Synchronization mode:"
+                  />
+                </strong>{" "}
                 {formatStatus(stockStatus.mode)}
               </p>
 
               <p>
-                <strong>Planned stock updates:</strong>{" "}
+                <strong>
+                  <Bilingual
+                    ru="Запланированные обновления остатков:"
+                    en="Planned stock updates:"
+                  />
+                </strong>{" "}
                 {formatNumber(stockStatus.planned_updates)}
               </p>
 
               <p>
-                <strong>Last real synchronization completion:</strong>{" "}
+                <strong>
+                  <Bilingual
+                    ru="Последнее завершение реальной синхронизации:"
+                    en="Last real synchronization completion:"
+                  />
+                </strong>{" "}
                 {formatDate(stockStatus.last_sync_completed_at)}
               </p>
 
               <p className="monitoring-note">
-                The stock update integration is configured, but live
-                synchronization is currently disabled. No stock update
-                requests are being sent to Wildberries.
+                Интеграция для обновления остатков настроена, однако синхронизация в реальном времени сейчас отключена.
+                <br />
+                The stock update integration is configured, but live synchronization is currently disabled.
+                <br />
+                Запросы на обновление остатков в Wildberries не отправляются.
+                <br />
+                No stock update requests are being sent to Wildberries.
               </p>
             </div>
 
             {/* REQUIREMENT 3 */}
             <div className="dashboard-card">
               <RequirementTitle number="3">
-                Update Each Product Individually
+                <Bilingual
+                  ru="Индивидуальное обновление каждого товара"
+                  en="Update Each Product Individually"
+                />
               </RequirementTitle>
 
               <p>
-                <strong>Planned individual product updates:</strong>{" "}
+                <strong>
+                  <Bilingual
+                    ru="Запланированные индивидуальные обновления:"
+                    en="Planned individual product updates:"
+                  />
+                </strong>{" "}
                 {formatNumber(stockStatus.planned_updates)}
               </p>
 
               <p>
-                <strong>Wildberries requests sent:</strong>{" "}
+                <strong>
+                  <Bilingual
+                    ru="Отправлено запросов в Wildberries:"
+                    en="Wildberries requests sent:"
+                  />
+                </strong>{" "}
                 {formatNumber(stockStatus.requests_sent)}
               </p>
 
               <p>
-                <strong>Unmatched barcodes:</strong>{" "}
+                <strong>
+                  <Bilingual
+                    ru="Несопоставленные штрихкоды:"
+                    en="Unmatched barcodes:"
+                  />
+                </strong>{" "}
                 {formatNumber(stockStatus.unmatched_barcodes)}
               </p>
 
               <p>
-                <strong>Ambiguous barcodes:</strong>{" "}
+                <strong>
+                  <Bilingual
+                    ru="Неоднозначные штрихкоды:"
+                    en="Ambiguous barcodes:"
+                  />
+                </strong>{" "}
                 {formatNumber(stockStatus.ambiguous_barcodes)}
               </p>
 
               <p>
-                <strong>Conflicting product mappings:</strong>{" "}
+                <strong>
+                  <Bilingual
+                    ru="Конфликтующие сопоставления товаров:"
+                    en="Conflicting product mappings:"
+                  />
+                </strong>{" "}
                 {formatNumber(stockStatus.conflicting_barcodes)}
               </p>
 
               <p className="monitoring-note">
+                Очередь синхронизации обрабатывает товары по отдельности.
+                <br />
                 The synchronization queue processes products individually.
-                The planned update count is not a count of completed API
-                requests. Live request execution has not yet been verified.
+                <br />
+                Количество запланированных обновлений не означает количество выполненных API-запросов.
+                <br />
+                The planned update count is not a count of completed API requests.
+                <br />
+                Выполнение реальных запросов пока не проверено.
+                <br />
+                Live request execution has not yet been verified.
               </p>
             </div>
 
             {/* REQUIREMENT 4 */}
             <div className="dashboard-card">
               <RequirementTitle number="4">
-                Keep Wildberries Stock Levels Up to Date at All Times
+                <Bilingual
+                  ru="Поддержание актуальных остатков Wildberries"
+                  en="Keep Wildberries Stock Levels Up to Date at All Times"
+                />
               </RequirementTitle>
 
               <p>
-                <strong>Monitoring status:</strong>{" "}
+                <strong>
+                  <Bilingual
+                    ru="Статус мониторинга:"
+                    en="Monitoring status:"
+                  />
+                </strong>{" "}
                 <span
                   className={
                     stockStatus.status === "dry_run_ready" ||
@@ -438,173 +600,297 @@ export default function DashboardPage() {
               </p>
 
               <p>
-                <strong>Stock file check interval:</strong>{" "}
-                {pollingInterval} seconds
+                <strong>
+                  <Bilingual
+                    ru="Интервал проверки файла:"
+                    en="Stock file check interval:"
+                  />
+                </strong>{" "}
+                {pollingInterval} секунд / seconds
               </p>
 
               <p>
-                <strong>Last monitoring cycle:</strong>{" "}
+                <strong>
+                  <Bilingual
+                    ru="Последний цикл мониторинга:"
+                    en="Last monitoring cycle:"
+                  />
+                </strong>{" "}
                 {formatDate(stockStatus.last_run_completed_at)}
               </p>
 
               <p>
-                <strong>Last dry-run completion:</strong>{" "}
+                <strong>
+                  <Bilingual
+                    ru="Последнее завершение тестового запуска:"
+                    en="Last dry-run completion:"
+                  />
+                </strong>{" "}
                 {formatDate(stockStatus.last_dry_run_completed_at)}
               </p>
 
               <p>
-                <strong>Last real synchronization completion:</strong>{" "}
+                <strong>
+                  <Bilingual
+                    ru="Последнее завершение реальной синхронизации:"
+                    en="Last real synchronization completion:"
+                  />
+                </strong>{" "}
                 {formatDate(stockStatus.last_sync_completed_at)}
               </p>
 
               <p className="monitoring-note">
-                Automatic file monitoring is active. Continuous live
-                synchronization and the required completion time have not
-                yet been verified. Live synchronization is currently
-                disabled.
+                Автоматический мониторинг файла активен.
+                <br />
+                Automatic file monitoring is active.
+                <br />
+                Непрерывная синхронизация в реальном времени и требуемое время её выполнения пока не проверены.
+                <br />
+                Continuous live synchronization and the required completion time have not yet been verified.
+                <br />
+                Синхронизация в реальном времени сейчас отключена.
+                <br />
+                Live synchronization is currently disabled.
               </p>
             </div>
 
             {/* REQUIREMENT 5 */}
             <div className="dashboard-card">
               <RequirementTitle number="5">
-                If CSV Is Missing or Empty, Set All Product Stock Levels to Zero
+                <Bilingual
+                  ru="Если CSV-файл отсутствует или пуст, установить остатки всех товаров в ноль"
+                  en="If CSV Is Missing or Empty, Set All Product Stock Levels to Zero"
+                />
               </RequirementTitle>
 
               <p>
-                <strong>Missing CSV handling:</strong>{" "}
+                <strong>
+                  <Bilingual
+                    ru="Обработка отсутствующего CSV:"
+                    en="Missing CSV handling:"
+                  />
+                </strong>{" "}
                 <span
                   className={
                     fileIsMissing ? "status-warning" : "status-success"
                   }
                 >
                   {fileIsMissing
-                    ? "MISSING FILE DETECTED"
-                    : "READY WHEN REQUIRED"}
+                    ? "ФАЙЛ НЕ НАЙДЕН / MISSING FILE DETECTED"
+                    : "ГОТОВО ПРИ НЕОБХОДИМОСТИ / READY WHEN REQUIRED"}
                 </span>
               </p>
 
               <p>
-                <strong>Empty CSV handling:</strong>{" "}
+                <strong>
+                  <Bilingual
+                    ru="Обработка пустого CSV:"
+                    en="Empty CSV handling:"
+                  />
+                </strong>{" "}
                 <span
                   className={
                     fileIsEmpty ? "status-warning" : "status-success"
                   }
                 >
                   {fileIsEmpty
-                    ? "EMPTY FILE DETECTED"
-                    : "READY WHEN REQUIRED"}
+                    ? "ФАЙЛ ПУСТ / EMPTY FILE DETECTED"
+                    : "ГОТОВО ПРИ НЕОБХОДИМОСТИ / READY WHEN REQUIRED"}
                 </span>
               </p>
 
               <p>
-                <strong>Zero-stock planning:</strong>{" "}
+                <strong>
+                  <Bilingual
+                    ru="Планирование нулевых остатков:"
+                    en="Zero-stock planning:"
+                  />
+                </strong>{" "}
                 <span className="status-success">
-                  SUPPORTED
+                  ПОДДЕРЖИВАЕТСЯ / SUPPORTED
                 </span>
               </p>
 
               <p>
-                <strong>Invalid CSV handling:</strong>{" "}
+                <strong>
+                  <Bilingual
+                    ru="Обработка некорректного CSV:"
+                    en="Invalid CSV handling:"
+                  />
+                </strong>{" "}
                 <span
                   className={
                     fileIsInvalid ? "status-warning" : "status-success"
                   }
                 >
                   {fileIsInvalid
-                    ? "SYNCHRONIZATION BLOCKED"
-                    : "INVALID FILES ARE BLOCKED"}
+                    ? "СИНХРОНИЗАЦИЯ ЗАБЛОКИРОВАНА / SYNCHRONIZATION BLOCKED"
+                    : "НЕКОРРЕКТНЫЕ ФАЙЛЫ БЛОКИРУЮТСЯ / INVALID FILES ARE BLOCKED"}
                 </span>
               </p>
 
               <p>
-                <strong>Allow live zero-stock updates when CSV is missing
-                or empty:</strong>{" "}
+                <strong>
+                  <Bilingual
+                    ru="Разрешить обнуление остатков, если CSV отсутствует или пуст:"
+                    en="Allow live zero-stock updates when CSV is missing or empty:"
+                  />
+                </strong>{" "}
                 <span
                   className={
                     zeroStockAllowed ? "status-warning" : "status-success"
                   }
                 >
-                  {zeroStockAllowed ? "ENABLED" : "DISABLED"}
+                  {zeroStockAllowed
+                    ? "ВКЛЮЧЕНО / ENABLED"
+                    : "ОТКЛЮЧЕНО / DISABLED"}
                 </span>
               </p>
 
               <p>
-                <strong>Live synchronization:</strong>{" "}
-                {liveEnabled ? "ENABLED" : "DISABLED"}
+                <strong>
+                  <Bilingual
+                    ru="Синхронизация в реальном времени:"
+                    en="Live synchronization:"
+                  />
+                </strong>{" "}
+                {liveEnabled
+                  ? "ВКЛЮЧЕНА / ENABLED"
+                  : "ОТКЛЮЧЕНА / DISABLED"}
               </p>
 
               <p className="monitoring-note">
-                Missing or empty files can produce a zero-stock plan for
-                mapped products. However, the current configuration blocks
-                adding that plan to the live synchronization queue. Invalid
-                CSV files are blocked and must not trigger stock updates.
+                Отсутствующие или пустые файлы могут сформировать план обнуления остатков для сопоставленных товаров.
+                <br />
+                Missing or empty files can produce a zero-stock plan for mapped products.
+                <br />
+                Однако текущая конфигурация блокирует добавление этого плана в очередь реальной синхронизации.
+                <br />
+                However, the current configuration blocks adding that plan to the live synchronization queue.
+                <br />
+                Некорректные CSV-файлы блокируются и не должны запускать обновление остатков.
+                <br />
+                Invalid CSV files are blocked and must not trigger stock updates.
               </p>
 
               <p className="monitoring-note">
-                Current safety configuration: live synchronization is
-                disabled and permission for live zero-stock updates is
-                disabled. No live stock changes are being made.
+                Текущие настройки безопасности: синхронизация в реальном времени отключена, разрешение на обнуление остатков также отключено.
+                <br />
+                Current safety configuration: live synchronization is disabled and permission for live zero-stock updates is disabled.
+                <br />
+                Изменения остатков в реальном времени не выполняются.
+                <br />
+                No live stock changes are being made.
               </p>
             </div>
 
             {/* REQUIREMENT 6 */}
             <div className="dashboard-card">
               <RequirementTitle number="6">
-                Retry Failed Requests Until Success
+                <Bilingual
+                  ru="Повторять неудачные запросы до успешного выполнения"
+                  en="Retry Failed Requests Until Success"
+                />
               </RequirementTitle>
 
               <p>
-                <strong>Pending products:</strong>{" "}
+                <strong>
+                  <Bilingual
+                    ru="Ожидающие товары:"
+                    en="Pending products:"
+                  />
+                </strong>{" "}
                 {formatNumber(stockStatus.pending_products)}
               </p>
 
               <p>
-                <strong>Currently processing:</strong>{" "}
+                <strong>
+                  <Bilingual
+                    ru="Товары в обработке:"
+                    en="Currently processing:"
+                  />
+                </strong>{" "}
                 {formatNumber(stockStatus.processing_products)}
               </p>
 
               <p>
-                <strong>Waiting for retry:</strong>{" "}
+                <strong>
+                  <Bilingual
+                    ru="Ожидают повторной попытки:"
+                    en="Waiting for retry:"
+                  />
+                </strong>{" "}
                 {formatNumber(stockStatus.retry_wait_products)}
               </p>
 
               <p>
-                <strong>Successful queue items:</strong>{" "}
+                <strong>
+                  <Bilingual
+                    ru="Успешные элементы очереди:"
+                    en="Successful queue items:"
+                  />
+                </strong>{" "}
                 {formatNumber(stockStatus.successful_updates)}
               </p>
 
               <p>
-                <strong>Failed queue items:</strong>{" "}
+                <strong>
+                  <Bilingual
+                    ru="Неудачные элементы очереди:"
+                    en="Failed queue items:"
+                  />
+                </strong>{" "}
                 {formatNumber(stockStatus.failed_products)}
               </p>
 
               <p className="monitoring-note">
+                Здесь отображается статистика повторных попыток и ошибок очереди.
+                <br />
                 Queue retry and failure statistics are displayed here.
-                Failed-request retry behavior still needs final verification
-                against the exact requirement.
+                <br />
+                Поведение повторных попыток для неудачных запросов ещё необходимо окончательно проверить на соответствие требованиям.
+                <br />
+                Failed-request retry behavior still needs final verification against the exact requirement.
               </p>
             </div>
 
             {/* REQUIREMENT 7 */}
             <div className="dashboard-card">
               <RequirementTitle number="7">
-                Log Every Request and Response in Full
+                <Bilingual
+                  ru="Полное журналирование каждого запроса и ответа"
+                  en="Log Every Request and Response in Full"
+                />
               </RequirementTitle>
 
               <p>
-                <strong>Wildberries requests sent:</strong>{" "}
+                <strong>
+                  <Bilingual
+                    ru="Отправлено запросов в Wildberries:"
+                    en="Wildberries requests sent:"
+                  />
+                </strong>{" "}
                 {formatNumber(stockStatus.requests_sent)}
               </p>
 
               <p>
-                <strong>Synchronization errors:</strong>{" "}
+                <strong>
+                  <Bilingual
+                    ru="Ошибки синхронизации:"
+                    en="Synchronization errors:"
+                  />
+                </strong>{" "}
                 {stockStatus.errors.length}
               </p>
 
               {stockStatus.errors.length > 0 && (
                 <div>
-                  <strong>Reported errors:</strong>
+                  <strong>
+                    <Bilingual
+                      ru="Зафиксированные ошибки:"
+                      en="Reported errors:"
+                    />
+                  </strong>
                   <ul>
                     {stockStatus.errors.map((item, index) => (
                       <li key={index}>{item}</li>
@@ -614,28 +900,48 @@ export default function DashboardPage() {
               )}
 
               <p className="monitoring-note">
-                Queue records include fields for the last request and
-                response. Full request/response logging and its visibility
-                still need final verification.
+                Записи очереди содержат поля для последнего запроса и ответа.
+                <br />
+                Queue records include fields for the last request and response.
+                <br />
+                Полное журналирование запросов и ответов, а также возможность его просмотра, ещё необходимо окончательно проверить.
+                <br />
+                Full request/response logging and its visibility still need final verification.
               </p>
             </div>
 
             {/* REQUIREMENT 8 */}
             <div className="dashboard-card">
               <RequirementTitle number="8">
-                Display Synchronization Monitoring Information
+                <Bilingual
+                  ru="Отображение информации мониторинга синхронизации"
+                  en="Display Synchronization Monitoring Information"
+                />
               </RequirementTitle>
 
-              <h4>Latest Synchronization Run</h4>
+              <h4>
+                <Bilingual
+                  ru="Последний запуск синхронизации"
+                  en="Latest Synchronization Run"
+                />
+              </h4>
 
               {latestRun ? (
                 <>
                   <p>
-                    <strong>Run ID:</strong> {latestRun.id}
+                    <strong>
+                      <Bilingual ru="ID запуска:" en="Run ID:" />
+                    </strong>{" "}
+                    {latestRun.id}
                   </p>
 
                   <p>
-                    <strong>Run status:</strong>{" "}
+                    <strong>
+                      <Bilingual
+                        ru="Статус запуска:"
+                        en="Run status:"
+                      />
+                    </strong>{" "}
                     <span
                       className={
                         latestRun.status === "completed"
@@ -648,182 +954,339 @@ export default function DashboardPage() {
                   </p>
 
                   <p>
-                    <strong>Warehouse ID:</strong>{" "}
+                    <strong>
+                      <Bilingual
+                        ru="ID склада:"
+                        en="Warehouse ID:"
+                      />
+                    </strong>{" "}
                     {latestRun.warehouse_id}
                   </p>
 
                   <p>
-                    <strong>Started at:</strong>{" "}
+                    <strong>
+                      <Bilingual
+                        ru="Время начала:"
+                        en="Started at:"
+                      />
+                    </strong>{" "}
                     {formatDate(latestRun.started_at)}
                   </p>
 
                   <p>
-                    <strong>Completed at:</strong>{" "}
+                    <strong>
+                      <Bilingual
+                        ru="Время завершения:"
+                        en="Completed at:"
+                      />
+                    </strong>{" "}
                     {formatDate(latestRun.completed_at)}
                   </p>
 
                   <hr />
 
                   <p>
-                    <strong>Total products in this run:</strong>{" "}
+                    <strong>
+                      <Bilingual
+                        ru="Всего товаров в этом запуске:"
+                        en="Total products in this run:"
+                      />
+                    </strong>{" "}
                     {formatNumber(latestRun.total_products)}
                   </p>
 
                   <p>
-                    <strong>Successfully synchronized products:</strong>{" "}
+                    <strong>
+                      <Bilingual
+                        ru="Успешно синхронизировано товаров:"
+                        en="Successfully synchronized products:"
+                      />
+                    </strong>{" "}
                     {formatNumber(latestRun.successful_products)}
                   </p>
 
                   <p>
-                    <strong>Failed products:</strong>{" "}
+                    <strong>
+                      <Bilingual
+                        ru="Неудачно обработанные товары:"
+                        en="Failed products:"
+                      />
+                    </strong>{" "}
                     {formatNumber(latestRun.failed_products)}
                   </p>
 
                   <p className="monitoring-note">
-                    These statistics belong to the latest synchronization
-                    run, not the lifetime queue totals.
+                    Эта статистика относится к последнему запуску синхронизации, а не к общему количеству элементов очереди за всё время.
+                    <br />
+                    These statistics belong to the latest synchronization run, not the lifetime queue totals.
                   </p>
                 </>
               ) : (
                 <p>
+                  Запуски синхронизации пока не зарегистрированы.
+                  <br />
                   No synchronization runs have been recorded yet.
+                  <br />
+                  Тестовый запуск не создаёт запись о запуске синхронизации.
+                  <br />
                   A dry run does not create a synchronization run.
                 </p>
               )}
 
               <hr />
 
-              <h4>Synchronization Queue</h4>
+              <h4>
+                <Bilingual
+                  ru="Очередь синхронизации"
+                  en="Synchronization Queue"
+                />
+              </h4>
 
               <p>
-                <strong>New products queued:</strong>{" "}
+                <strong>
+                  <Bilingual
+                    ru="Новые товары добавлены в очередь:"
+                    en="New products queued:"
+                  />
+                </strong>{" "}
                 {formatNumber(stockStatus.queue_created)}
               </p>
 
               <p>
-                <strong>Existing products updated in queue:</strong>{" "}
+                <strong>
+                  <Bilingual
+                    ru="Существующие товары обновлены в очереди:"
+                    en="Existing products updated in queue:"
+                  />
+                </strong>{" "}
                 {formatNumber(stockStatus.queue_updated)}
               </p>
 
               <p>
-                <strong>Unchanged products:</strong>{" "}
+                <strong>
+                  <Bilingual
+                    ru="Товары без изменений:"
+                    en="Unchanged products:"
+                  />
+                </strong>{" "}
                 {formatNumber(stockStatus.queue_unchanged)}
               </p>
 
-             <h4>Individual Failed Products</h4>
+              <h4>
+                <Bilingual
+                  ru="Отдельные товары с ошибками"
+                  en="Individual Failed Products"
+                />
+              </h4>
 
-{stockStatus.failed_product_details?.length > 0 ? (
-  <div className="failed-products-list">
-    <p>
-      Showing the latest{" "}
-      {stockStatus.failed_product_details.length} failed
-      product records (maximum 100).
-    </p>
+              {stockStatus.failed_product_details?.length > 0 ? (
+                <div className="failed-products-list">
+                  <p>
+                    Показаны последние{" "}
+                    {stockStatus.failed_product_details.length} записей о товарах с ошибками (максимум 100).
+                    <br />
+                    Showing the latest{" "}
+                    {stockStatus.failed_product_details.length} failed product records (maximum 100).
+                  </p>
 
-    {stockStatus.failed_product_details.map((product) => (
-      <div className="dashboard-card" key={product.id}>
-        <p>
-          <strong>Queue item ID:</strong> {product.id}
-        </p>
+                  {stockStatus.failed_product_details.map((product) => (
+                    <div className="dashboard-card" key={product.id}>
+                      <p>
+                        <strong>
+                          <Bilingual
+                            ru="ID элемента очереди:"
+                            en="Queue item ID:"
+                          />
+                        </strong>{" "}
+                        {product.id}
+                      </p>
 
-        <p>
-          <strong>Barcode:</strong> {product.barcode}
-        </p>
+                      <p>
+                        <strong>
+                          <Bilingual
+                            ru="Штрихкод:"
+                            en="Barcode:"
+                          />
+                        </strong>{" "}
+                        {product.barcode}
+                      </p>
 
-        <p>
-          <strong>Related barcodes:</strong>{" "}
-          {product.barcodes?.length
-            ? product.barcodes.join(", ")
-            : product.barcode}
-        </p>
+                      <p>
+                        <strong>
+                          <Bilingual
+                            ru="Связанные штрихкоды:"
+                            en="Related barcodes:"
+                          />
+                        </strong>{" "}
+                        {product.barcodes?.length
+                          ? product.barcodes.join(", ")
+                          : product.barcode}
+                      </p>
 
-        <p>
-          <strong>Wildberries chrtID:</strong>{" "}
-          {product.chrt_id}
-        </p>
+                      <p>
+                        <strong>
+                          <Bilingual
+                            ru="Wildberries chrtID:"
+                            en="Wildberries chrtID:"
+                          />
+                        </strong>{" "}
+                        {product.chrt_id}
+                      </p>
 
-        <p>
-          <strong>Wildberries nmID:</strong>{" "}
-          {product.nm_id ?? "Not available"}
-        </p>
+                      <p>
+                        <strong>
+                          <Bilingual
+                            ru="Wildberries nmID:"
+                            en="Wildberries nmID:"
+                          />
+                        </strong>{" "}
+                        {product.nm_id ?? "Недоступно / Not available"}
+                      </p>
 
-        <p>
-          <strong>Vendor code:</strong>{" "}
-          {product.vendor_code ?? "Not available"}
-        </p>
+                      <p>
+                        <strong>
+                          <Bilingual
+                            ru="Артикул продавца:"
+                            en="Vendor code:"
+                          />
+                        </strong>{" "}
+                        {product.vendor_code ?? "Недоступно / Not available"}
+                      </p>
 
-        <p>
-          <strong>Warehouse ID:</strong>{" "}
-          {product.warehouse_id}
-        </p>
+                      <p>
+                        <strong>
+                          <Bilingual
+                            ru="ID склада:"
+                            en="Warehouse ID:"
+                          />
+                        </strong>{" "}
+                        {product.warehouse_id}
+                      </p>
 
-        <p>
-          <strong>Requested quantity:</strong>{" "}
-          {product.quantity}
-        </p>
+                      <p>
+                        <strong>
+                          <Bilingual
+                            ru="Запрошенное количество:"
+                            en="Requested quantity:"
+                          />
+                        </strong>{" "}
+                        {product.quantity}
+                      </p>
 
-        <p>
-          <strong>Total attempts:</strong>{" "}
-          {product.attempts}
-        </p>
+                      <p>
+                        <strong>
+                          <Bilingual
+                            ru="Всего попыток:"
+                            en="Total attempts:"
+                          />
+                        </strong>{" "}
+                        {product.attempts}
+                      </p>
 
-        <p>
-          <strong>Last HTTP status:</strong>{" "}
-          {product.last_http_status ?? "Not available"}
-        </p>
+                      <p>
+                        <strong>
+                          <Bilingual
+                            ru="Последний HTTP-статус:"
+                            en="Last HTTP status:"
+                          />
+                        </strong>{" "}
+                        {product.last_http_status ?? "Недоступно / Not available"}
+                      </p>
 
-        <p>
-          <strong>Last attempt:</strong>{" "}
-          {formatDate(product.last_attempt_at)}
-        </p>
+                      <p>
+                        <strong>
+                          <Bilingual
+                            ru="Последняя попытка:"
+                            en="Last attempt:"
+                          />
+                        </strong>{" "}
+                        {formatDate(product.last_attempt_at)}
+                      </p>
 
-        <p>
-          <strong>Last updated:</strong>{" "}
-          {formatDate(product.updated_at)}
-        </p>
+                      <p>
+                        <strong>
+                          <Bilingual
+                            ru="Последнее обновление:"
+                            en="Last updated:"
+                          />
+                        </strong>{" "}
+                        {formatDate(product.updated_at)}
+                      </p>
 
-        <p>
-          <strong>Failure reason:</strong>
-        </p>
+                      <p>
+                        <strong>
+                          <Bilingual
+                            ru="Причина ошибки:"
+                            en="Failure reason:"
+                          />
+                        </strong>
+                      </p>
 
-        <pre className="error-details">
-          {product.last_error || "No error message recorded."}
-        </pre>
-      </div>
-    ))}
-  </div>
-) : (
-  <p className="monitoring-note">
-    No permanently failed products are currently recorded.
-  </p>
-)}
+                      <pre className="error-details">
+                        {product.last_error || "Сообщение об ошибке не записано. / No error message recorded."}
+                      </pre>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="monitoring-note">
+                  Товары с окончательным статусом ошибки сейчас не зарегистрированы.
+                  <br />
+                  No permanently failed products are currently recorded.
+                </p>
+              )}
 
-<p className="monitoring-note">
-  This list shows products whose queue status is failed.
-  Products waiting for another retry are shown separately
-  in Requirement 6.
-</p>
+              <p className="monitoring-note">
+                Этот список показывает товары со статусом очереди failed.
+                <br />
+                This list shows products whose queue status is failed.
+                <br />
+                Товары, ожидающие повторной попытки, отдельно отображаются в требовании 6.
+                <br />
+                Products waiting for another retry are shown separately in Requirement 6.
+              </p>
             </div>
 
             {/* Account information */}
             <div className="dashboard-card">
-              <h3>Account Information</h3>
+              <h3>
+                <Bilingual
+                  ru="Информация об аккаунте"
+                  en="Account Information"
+                />
+              </h3>
 
               <p>
-                <strong>Username:</strong> {user.username}
+                <strong>
+                  <Bilingual ru="Имя пользователя:" en="Username:" />
+                </strong>{" "}
+                {user.username}
               </p>
 
               <p>
-                <strong>Email:</strong> {user.email}
+                <strong>
+                  <Bilingual ru="Электронная почта:" en="Email:" />
+                </strong>{" "}
+                {user.email}
               </p>
 
               <p>
-                <strong>User ID:</strong> {user.id}
+                <strong>
+                  <Bilingual ru="ID пользователя:" en="User ID:" />
+                </strong>{" "}
+                {user.id}
               </p>
 
               <p>
-                <strong>Account status:</strong>{" "}
-                {user.is_active ? "Active" : "Inactive"}
+                <strong>
+                  <Bilingual
+                    ru="Статус аккаунта:"
+                    en="Account status:"
+                  />
+                </strong>{" "}
+                {user.is_active
+                  ? "Активен / Active"
+                  : "Неактивен / Inactive"}
               </p>
             </div>
           </>
